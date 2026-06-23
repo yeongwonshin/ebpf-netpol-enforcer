@@ -1,0 +1,23 @@
+apiVersion: netpol.ebpf.dev/v1alpha1
+kind: NetworkPolicy
+metadata:
+  name: client-allow-http-to-server
+  namespace: ebpf-netpol-lab
+spec:
+  subject:
+    type: process
+    name: ns-client-shell
+    cgroupPath: /sys/fs/cgroup/ebpf-netpol/client
+  direction: egress
+  defaultAction: deny
+  egress:
+    - name: allow-server-http
+      action: allow
+      toCIDR: 10.200.1.20/32
+      protocol: tcp
+      ports: [8080]
+    - name: allow-dns
+      action: allow
+      toCIDR: 10.200.1.1/32
+      protocol: udp
+      ports: [53]

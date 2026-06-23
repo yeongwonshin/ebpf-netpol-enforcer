@@ -1,0 +1,27 @@
+apiVersion: netpol.ebpf.dev/v1alpha1
+kind: NetworkPolicy
+metadata:
+  name: deny-private-ssh
+spec:
+  subject:
+    type: cgroup
+    name: demo-cgroup
+    cgroupPath: /sys/fs/cgroup/ebpf-netpol/client
+  direction: egress
+  defaultAction: allow
+  egress:
+    - name: deny-rfc1918-ssh-10
+      action: deny
+      toCIDR: 10.0.0.0/8
+      protocol: tcp
+      ports: [22]
+    - name: deny-rfc1918-ssh-172
+      action: deny
+      toCIDR: 172.16.0.0/12
+      protocol: tcp
+      ports: [22]
+    - name: deny-rfc1918-ssh-192
+      action: deny
+      toCIDR: 192.168.0.0/16
+      protocol: tcp
+      ports: [22]

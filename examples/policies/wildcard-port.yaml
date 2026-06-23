@@ -1,0 +1,16 @@
+apiVersion: netpol.ebpf.dev/v1alpha1
+kind: NetworkPolicy
+metadata:
+  name: allow-any-port-to-service-cidr
+spec:
+  subject:
+    type: cgroup
+    cgroupPath: /sys/fs/cgroup/ebpf-netpol/client
+  direction: egress
+  defaultAction: deny
+  egress:
+    - name: allow-service-cidr-all-tcp-ports
+      action: allow
+      toCIDR: 10.96.0.0/12
+      protocol: tcp
+      ports: []

@@ -1,0 +1,5 @@
+/bin/
+cmd/enforcer/netpol_bpf*.go
+cmd/enforcer/netpol_bpf*.o
+bpf/vmlinux.h
+ebpf-netpol-enforcer.zip
