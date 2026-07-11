@@ -1,32 +1,32 @@
 # eBPF Network Policy Enforcer
 
-Pod/Process 단위 네트워크 정책을 eBPF로 적용하는 포트폴리오 프로젝트입니다. Cilium의 핵심 아이디어인 **커널 데이터패스 + 유저스페이스 컨트롤 플레인 + 선언형 정책** 구조를 작게 재현합니다.
+A portfolio project that applies network policies at the Pod and process level using eBPF. It recreates, on a smaller scale, Cilium’s core architecture of a **kernel datapath + userspace control plane + declarative policy**.
 
-> 목표: YAML 정책 파일을 읽어 cgroup 단위 subject에 대해 IPv4 egress 트래픽의 IP/CIDR/port/protocol allow/deny 정책을 적용하고, rule hit counter를 조회합니다.
+> Goal: Read YAML policy files, apply IPv4 egress allow/deny rules by IP/CIDR, port, and protocol to cgroup-based subjects, and expose rule hit counters.
 
-## 핵심 기능
+## Core Features
 
-- **Pod/Process 단위 subject 모델**
-  - 실제 커널 enforcement는 cgroup ID 기준으로 수행합니다.
-  - Kubernetes Pod, 컨테이너, 프로세스는 cgroup으로 귀결되므로 `subject.type: pod | process | cgroup`을 모두 cgroup path로 normalize합니다.
-- **IP/CIDR/port/protocol 정책**
+- **Pod/Process-level Subject Model**
+  - Kernel enforcement is performed using cgroup IDs.
+  - Because Kubernetes Pods, containers, and processes ultimately map to cgroups, `subject.type: pod | process | cgroup` is normalized to a cgroup path.
+- **IP/CIDR/Port/Protocol Policies**
   - IPv4 CIDR longest-prefix match
-  - TCP/UDP destination port match
-  - protocol wildcard, port wildcard 지원
-- **allow/deny rule + default action**
-  - subject별 default action 설정
-  - rule match 우선, 미매칭 시 default action 적용
-- **policy hit counter**
-  - eBPF map value에 packets/bytes counter 저장
-  - 유저스페이스에서 주기적으로 조회
-- **YAML 정책 파일 파싱**
-  - `cmd/policyctl`로 validate/dry-run 가능
-  - `cmd/enforcer`로 실제 eBPF attach 및 map populate
-- **테스트용 namespace 격리**
-  - Linux network namespace + veth pair 기반 lab 스크립트 제공
-  - Kubernetes namespace/pod 샘플 매니페스트 제공
+  - TCP/UDP destination port matching
+  - Protocol and port wildcard support
+- **Allow/Deny Rules and Default Action**
+  - Configure a default action for each subject
+  - Matching rules take precedence; the default action is applied when no rule matches
+- **Policy Hit Counters**
+  - Store packet and byte counters in eBPF map values
+  - Query counters periodically from userspace
+- **YAML Policy Parsing**
+  - Validate and dry-run policies with `cmd/policyctl`
+  - Attach eBPF programs and populate maps with `cmd/enforcer`
+- **Isolated Namespace Testing**
+  - Includes a Linux network namespace and veth-pair-based lab script
+  - Includes sample Kubernetes namespace and Pod manifests
 
-## 디렉토리 구조
+## Directory Structure
 
 ```text
 ebpf-netpol-enforcer/
@@ -36,34 +36,34 @@ ebpf-netpol-enforcer/
 │   ├── enforcer/                # eBPF loader/attacher
 │   └── policyctl/               # YAML validate/dry-run CLI
 ├── pkg/
-│   ├── cgroup/                  # cgroup path -> cgroup id resolver
-│   ├── policy/                  # YAML parser, validation, compiler
-│   └── rulekey/                 # Go/BPF shared LPM key encoder
+│   ├── cgroup/                  # cgroup path -> cgroup ID resolver
+│   ├── policy/                  # YAML parser, validation, and compiler
+│   └── rulekey/                 # Shared Go/BPF LPM key encoder
 ├── examples/
-│   ├── policies/                # sample policies
-│   └── k8s/                     # test namespace manifests
-├── scripts/                     # namespace lab scripts
+│   ├── policies/                # Sample policies
+│   └── k8s/                     # Test namespace manifests
+├── scripts/                     # Namespace lab scripts
 └── docs/ARCHITECTURE.md
 ```
 
-## 요구사항
+## Requirements
 
 - Linux with cgroup v2
-- root 또는 `CAP_BPF`, `CAP_NET_ADMIN`, `CAP_SYS_ADMIN`에 준하는 권한
+- Root privileges or permissions equivalent to `CAP_BPF`, `CAP_NET_ADMIN`, and `CAP_SYS_ADMIN`
 - Go 1.22+
 - clang/llvm
-- bpftool 또는 `/sys/kernel/btf/vmlinux` 사용 가능 환경
+- bpftool or access to `/sys/kernel/btf/vmlinux`
 
-Ubuntu 예시:
+Ubuntu example:
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y clang llvm make gcc iproute2 bpftool linux-headers-$(uname -r)
 ```
 
-## 빠른 시작: 정책 파싱만 확인
+## Quick Start: Validate Policy Parsing Only
 
-정책 파싱과 rule compile 결과는 root/eBPF 없이 확인할 수 있습니다.
+Policy parsing and rule compilation can be tested without root privileges or eBPF.
 
 ```bash
 go run ./cmd/policyctl validate -f examples/policies/lab-allow-http.yaml
@@ -73,50 +73,50 @@ go run ./cmd/policyctl compile \
   -cgroup-id 12345
 ```
 
-## eBPF 빌드
+## Build the eBPF Program
 
 ```bash
 make generate
 make build
 ```
 
-`make generate`는 `bpf2go`를 통해 `cmd/enforcer/netpol_bpf*.go` 파일을 생성합니다.
+`make generate` uses `bpf2go` to generate `cmd/enforcer/netpol_bpf*.go`.
 
-## Namespace lab 실행 흐름
+## Namespace Lab Workflow
 
 ```bash
-# 1) 테스트용 network namespace, veth, cgroup 생성
+# 1) Create the test network namespace, veth pair, and cgroup
 sudo ./scripts/setup-ns-lab.sh
 
-# 2) 서버 namespace에서 HTTP 서버 실행
+# 2) Run an HTTP server in the server namespace
 sudo ./scripts/run-http-server.sh
 
-# 3) eBPF policy enforcer 실행
+# 3) Run the eBPF policy enforcer
 sudo ./bin/enforcer \
   -policy examples/policies/lab-allow-http.yaml \
   -cgroup-path /sys/fs/cgroup/ebpf-netpol/client \
   -print-counters
 
-# 4) 다른 터미널에서 client cgroup + namespace 안에서 테스트
+# 4) In another terminal, test from inside the client cgroup and namespace
 sudo ./scripts/run-in-cgroup-netns.sh \
   /sys/fs/cgroup/ebpf-netpol/client \
   ns-client \
   curl -v --max-time 2 http://10.200.1.20:8080
 
-# 5) deny 확인 예시: 허용되지 않은 포트
+# 5) Verify deny behavior on a non-allowed port
 sudo ./scripts/run-in-cgroup-netns.sh \
   /sys/fs/cgroup/ebpf-netpol/client \
   ns-client \
   nc -vz -w 2 10.200.1.20 9090
 ```
 
-정리:
+Cleanup:
 
 ```bash
 sudo ./scripts/cleanup-ns-lab.sh
 ```
 
-## 정책 예시
+## Policy Example
 
 ```yaml
 apiVersion: netpol.ebpf.dev/v1alpha1
@@ -143,32 +143,32 @@ spec:
       ports: [53]
 ```
 
-## 설계 포인트
+## Design Highlights
 
-- `cgroup_skb/egress` hook에 eBPF program을 attach합니다.
-- packet의 IPv4 header, L4 protocol, destination port를 파싱합니다.
-- `bpf_get_current_cgroup_id()`로 subject를 식별합니다.
-- rule map은 `BPF_MAP_TYPE_LPM_TRIE`입니다.
-- key는 `cgroup_id + protocol + dport + dst_ip` 순서로 encode하여 subject/protocol/port는 exact match, dst_ip는 CIDR longest-prefix match가 가능하도록 구성했습니다.
-- value에는 action과 hit counter를 저장합니다.
+- Attach the eBPF program to the `cgroup_skb/egress` hook.
+- Parse the packet's IPv4 header, L4 protocol, and destination port.
+- Identify the subject with `bpf_get_current_cgroup_id()`.
+- Use `BPF_MAP_TYPE_LPM_TRIE` for the rule map.
+- Encode the key as `cgroup_id + protocol + dport + dst_ip`, allowing exact matching for subject, protocol, and port, while enabling CIDR longest-prefix matching for the destination IP.
+- Store the action and hit counters in the map value.
 
-자세한 내용은 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)를 참고하세요.
+For more details, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-## 현재 범위와 한계
+## Current Scope and Limitations
 
-이 프로젝트는 포트폴리오/학습용 MVP입니다.
+This project is an MVP intended for portfolio and learning purposes.
 
-- IPv4 egress 중심 구현
-- TCP/UDP destination port 중심
-- Kubernetes watcher는 포함하지 않고, cgroup path 기반으로 attach
-- production CNI처럼 identity allocation, service translation, conntrack, L7 policy는 포함하지 않음
+- Focused on IPv4 egress
+- Focused on TCP/UDP destination ports
+- Does not include a Kubernetes watcher; attachment is based on cgroup paths
+- Does not include production CNI features such as identity allocation, service translation, conntrack, or L7 policy
 
-## 확장 아이디어
+## Extension Ideas
 
-- Kubernetes informer 추가: Pod label selector -> cgroup path 자동 resolve
-- ingress TC hook 추가
-- per-namespace policy precedence
-- DNS/FQDN policy cache
-- Prometheus exporter 추가
-- ringbuf 기반 deny event audit log
-- bpftool map dump와 연동한 debug command
+- Add a Kubernetes informer to resolve Pod label selectors to cgroup paths automatically
+- Add an ingress TC hook
+- Add per-namespace policy precedence
+- Add a DNS/FQDN policy cache
+- Add a Prometheus exporter
+- Add a ring-buffer-based deny-event audit log
+- Add debug commands integrated with `bpftool map dump`
